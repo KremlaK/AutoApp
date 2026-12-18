@@ -30,7 +30,6 @@ Tankování se skutečnou spotřebou, servisní historie s fakturami, výdaje, p
 - [Skripty a testy](#skripty-a-testy)
 - [Proměnné prostředí](#proměnné-prostředí)
 - [Zabezpečení](#zabezpečení)
-- [Vystřižení auta z fotky](#vystřižení-auta-z-fotky)
 - [Nasazení na server s Apachem](#nasazení-na-server-s-apachem)
 - [Známá omezení a plány](#známá-omezení-a-plány)
 
@@ -38,7 +37,7 @@ Tankování se skutečnou spotřebou, servisní historie s fakturami, výdaje, p
 
 | | |
 | --- | --- |
-| 🚗 **Garáž** | Více aut na „stáních“ v patrové garáži, kontrolka u každého auta upozorní na blížící se termín. |
+| 🚗 **Garáž** | Karty aut po patrech (4 místa na patro); u každého auta je vidět blížící se termín a náklady celé garáže. |
 | ⛽ **Tankování** | Rychlý zápis na mobilu (předvyplněný tachometr, oblíbené pumpy), spotřeba počítaná metodou plná–plná, vážená ujetými kilometry. |
 | 🔧 **Servis a výdaje** | Servisní záznamy s fakturou nebo fotkou, výdaje v 8 kategoriích (pneumatiky, pojištění, STK, dálniční známka…). |
 | ⏰ **Připomínky** | STK, emise, pojištění, olej, pneumatiky podle data nebo kilometrů; e-mail 14 dní nebo 1 000 km předem. |
@@ -46,8 +45,8 @@ Tankování se skutečnou spotřebou, servisní historie s fakturami, výdaje, p
 | 📊 **Statistiky a mapa** | Grafy nákladů a spotřeby, mapa míst tankování a servisů (OpenStreetMap). |
 | 📄 **Export** | Servisní knížka do PDF (s českou diakritikou), náklady do Excelu. |
 | 🔎 **VIN** | Po zadání VIN se doplní značka, model a rok (NHTSA vPIC). |
-| ✂️ **Fotka bez pozadí** | Z fotky auta se automaticky odstraní pozadí (model ISNet běží přímo v Node.js). |
-| 🌗 **Pohodlí** | Světlý i tmavý režim, česká lokalizace, nápověda s vyhledáváním, hlášení chyb a recenze. |
+| ✏️ **Opravy a mazání** | Úprava zapsaných záznamů, smazání auta i celého účtu, odebrání nasdíleného auta z vlastní garáže. |
+| 💬 **Pohodlí** | Jednoduchý světlý vzhled, česká lokalizace, nápověda s vyhledáváním, hlášení chyb a recenze. |
 
 ## Architektura
 
@@ -57,7 +56,7 @@ flowchart LR
     A -- "/api" --> E["Backend<br/>Node.js + Express"]
     E -- Prisma --> D[("PostgreSQL")]
     E --> C["Cloudinary<br/>fotky a faktury"]
-    E --> R["Resend<br/>e-maily"]
+    E --> R["E-mail<br/>SMTP nebo Resend"]
     E --> N["NHTSA vPIC<br/>dekódování VIN"]
     E --> O["Nominatim<br/>vyhledání míst"]
 ```
@@ -69,9 +68,9 @@ Prohlížeč nikdy nemluví s databází ani s Cloudinary přímo. Každý poža
 | Část | Použito |
 | --- | --- |
 | **Frontend** | React 19, TypeScript, Vite 8, Tailwind CSS 4, React Router 7, TanStack Query, Axios, Recharts, Leaflet |
-| **Backend** | Node.js, Express 5, Prisma 7, PostgreSQL, JWT, bcrypt, helmet, express-rate-limit, multer, node-cron |
-| **Exporty a obrázky** | PDFKit, ExcelJS, sharp, onnxruntime-node (ISNet) |
-| **Externí služby** | Cloudinary, Resend, NHTSA vPIC API, OpenStreetMap Nominatim |
+| **Backend** | Node.js, Express 5, Prisma 7, PostgreSQL, JWT, bcrypt, helmet, express-rate-limit, multer, node-cron, Nodemailer |
+| **Exporty** | PDFKit, ExcelJS |
+| **Externí služby** | Cloudinary, SMTP server (např. OVH) nebo Resend, NHTSA vPIC API, OpenStreetMap Nominatim |
 | **Provoz** | Linux, Apache, systemd, Let's Encrypt (certbot), denní zálohy `pg_dump` |
 
 ## Rychlé spuštění
@@ -79,8 +78,8 @@ Prohlížeč nikdy nemluví s databází ani s Cloudinary přímo. Každý poža
 Potřebuješ **Node.js 20+** a **PostgreSQL**.
 
 ```bash
-git clone https://github.com/KremlaK/MaturitnipraceKulakovsky.git
-cd MaturitnipraceKulakovsky
+git clone https://github.com/KremlaK/AutoApp.git
+cd AutoApp
 ```
 
 **Backend:**
@@ -90,7 +89,6 @@ cd backend
 cp .env.example .env        # vyplň DATABASE_URL a JWT_SECRET (viz níže)
 npm install
 npx prisma migrate deploy   # vytvoří tabulky
-npm run model:download      # model pro vystřižení auta z fotky (~180 MB, jen jednou, nepovinné)
 npm run dev                 # http://localhost:5000
 ```
 
@@ -104,7 +102,7 @@ npm run dev                 # http://localhost:5173
 ```
 
 > [!TIP]
-> Bez `RESEND_API_KEY` se při vývoji e-maily (ověření, obnova hesla) jen vypíšou do konzole backendu. Odkaz z nich jde rovnou otevřít.
+> Bez nastaveného SMTP i Resendu se při vývoji e-maily (ověření, obnova hesla) jen vypíšou do konzole backendu. Odkaz z nich jde rovnou otevřít.
 
 ## Struktura projektu
 
@@ -113,9 +111,9 @@ backend/
 ├── server.js          # Express aplikace, middleware, registrace routes
 ├── config.js          # načtení a kontrola proměnných prostředí
 ├── routes/            # REST API: auth, cars, fuel, service, expenses, reminders,
-│                      # photos, shares, stats, export, map, stations, feedback, vin…
+│                      # photos, shares, stats, export, map, stations, feedback, vin, dashboard, upload
 ├── middleware/        # ověření JWT, limity požadavků, příjem souborů
-├── utils/             # přístup k autu, e-maily, Cloudinary, výpočet spotřeby, vystřižení fotky
+├── utils/             # přístup k autu, e-maily (SMTP/Resend), Cloudinary, kontrola odkazů, výpočet spotřeby
 ├── jobs/              # denní kontrola připomínek (node-cron, 8:00)
 ├── prisma/            # schema.prisma + migrace
 ├── tests/             # automatické testy (node:test)
@@ -125,7 +123,7 @@ frontend/
     ├── pages/         # stránky (garáž, auto, kniha údržby, mapa, účet, nápověda…)
     ├── components/    # opakovaně použité části a formuláře
     ├── api/           # volání API, jedna oblast = jeden soubor
-    └── context/       # přihlášení, světlý/tmavý režim
+    └── context/       # stav přihlášení
 ```
 
 ## Skripty a testy
@@ -134,8 +132,7 @@ frontend/
 | --- | --- | --- |
 | backend | `npm run dev` | vývojový server s automatickým restartem (nodemon) |
 | backend | `npm start` | produkční spuštění |
-| backend | `npm test` | automatické testy (výpočet spotřeby, připomínky, e-maily, kontrola souborů) |
-| backend | `npm run model:download` | stažení modelu ISNet do `backend/models/` |
+| backend | `npm test` | automatické testy (výpočet spotřeby, připomínky, e-maily přes SMTP i Resend, kontrola souborů) |
 | frontend | `npm run dev` | vývojový server Vite |
 | frontend | `npm run build` | kontrola TypeScriptu a produkční build do `frontend/dist` |
 | frontend | `npm run lint` | ESLint |
@@ -151,14 +148,16 @@ Všechny jsou popsané v [`backend/.env.example`](backend/.env.example) a [`fron
 | `FRONTEND_URL` | ✅ v produkci | adresa frontendu pro CORS a odkazy v e-mailech (`https://`) |
 | `PORT` | | port backendu, výchozí 5000 |
 | `TRUST_PROXY` | | `1` za Apachem, aby limity viděly skutečnou IP |
-| `RESEND_API_KEY`, `EMAIL_FROM` | | odesílání e-mailů |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | | odesílání e-mailů přes vlastní schránku (465 = TLS, 587 = STARTTLS) |
+| `RESEND_API_KEY` | | alternativa: odesílání přes Resend |
+| `EMAIL_FROM` | | adresa odesílatele |
 | `ADMIN_EMAIL` | | kam posílat upozornění na hlášení chyb |
 | `CLOUDINARY_*` | | úložiště fotek a faktur |
 | `NOMINATIM_CONTACT` | | kontakt vyžadovaný pravidly OpenStreetMap Nominatim |
 | `VITE_API_URL` | | (frontend) adresa API, za Apachem stačí `/api` |
 
 > [!WARNING]
-> Soubory `.env` jsou v `.gitignore` a **nikdy nepatří do gitu**. Server se odmítne spustit, když chybí `DATABASE_URL`, `JWT_SECRET` je kratší než 32 znaků nebo v produkci `FRONTEND_URL` nezačíná `https://`.
+> Soubory `.env` jsou v `.gitignore` a **nikdy nepatří do gitu**. Server se odmítne spustit, když chybí `DATABASE_URL`, `JWT_SECRET` je kratší než 32 znaků nebo v produkci `FRONTEND_URL` nezačíná `https://`. Když je vyplněný `SMTP_HOST` bez `SMTP_USER` a `SMTP_PASS`, také se nespustí.
 
 ## Zabezpečení
 
@@ -168,14 +167,8 @@ Všechny jsou popsané v [`backend/.env.example`](backend/.env.example) a [`fron
 - Každý dotaz ověří, že uživatel je majitel auta nebo má auto nasdílené. Cizí auto vrací 404, takže nejde zjistit, že existuje.
 - CORS jen pro `FRONTEND_URL`, bezpečnostní hlavičky (helmet), limit velikosti požadavků.
 - Nahrané soubory se kontrolují podle obsahu (JPEG, PNG, WEBP, PDF do 10 MB). Odkazy na soubory se přijímají jen z vlastního Cloudinary účtu.
+- Smazání účtu vyžaduje zadání hesla a smaže i všechna auta a záznamy uživatele.
 - Upozornění e-mailem chodí jen na ověřené adresy.
-
-## Vystřižení auta z fotky
-
-Když uživatel nahraje fotku auta, backend z ní odstraní pozadí (model ISNet přes `onnxruntime-node`, bez Pythonu) a vystřižené auto postaví do stání v garáži. Model se stahuje příkazem `npm run model:download` do `backend/models/` (je v `.gitignore`).
-
-- Bez modelu aplikace funguje dál, jen se v garáži místo fotky ukáže kresba auta podle typu karoserie.
-- Jedna fotka trvá 3–4 s (běžné CPU), špička paměti je kolem 1,2 GB a model pak zůstává načtený. Server proto potřebuje aspoň **2 GB RAM**. Fotky se zpracovávají vždy po jedné.
 
 ## Nasazení na server s Apachem
 
@@ -252,12 +245,13 @@ Když uživatel nahraje fotku auta, backend z ní odstraní pozadí (model ISNet
 
 ## Známá omezení a plány
 
-- [ ] Tlačítko pro smazání auta v rozhraní (backend už smazání podporuje).
+- [ ] Aktualizovat nápovědu v aplikaci (některé otázky ještě popisují starý vzhled garáže a fotky).
 - [ ] Rozdílná práva pro roli servis (dnes smí záznamy upravovat stejně jako spolumajitel).
 - [ ] Administrátorský panel pro hlášení chyb a recenze.
 - [ ] Filtrování v knize údržby podle období a typu záznamu.
 - [ ] Více automatických testů (API, frontend).
 - [ ] Push notifikace a instalace jako PWA.
+- [ ] Případně vrátit tmavý režim.
 
 ## Autor
 
